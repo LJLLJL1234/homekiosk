@@ -6,14 +6,20 @@
 <title>Dashboard</title>
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#eee;font-family:Roboto,Arial,sans-serif}
-#left{position:absolute;top:0;bottom:0;left:0;width:40%;box-sizing:border-box;padding:3vw}
+#left{position:absolute;top:0;bottom:0;left:0;width:40%;box-sizing:border-box;padding:2vw 3vw}
 #right{position:absolute;top:0;bottom:0;right:0;width:60%;box-sizing:border-box;padding:2vw;background:#fff;color:#111;text-align:center}
-#time{font-size:10vw;font-weight:300;line-height:1}
-#date{font-size:2.3vw;color:#aaa;margin-bottom:2vw}
-#now{font-size:6vw;line-height:1.1}
-#desc{font-size:2.6vw;margin-bottom:1.5vw}
-.day{font-size:2.1vw;border-top:1px solid #333;padding:.8vw 0;line-height:1.4}
-.day b{font-size:2.5vw}
+#time{font-size:8.5vw;font-weight:300;line-height:1}
+#date{font-size:2vw;color:#aaa;margin-bottom:.8vw}
+#now{display:inline-block;font-size:4.5vw;line-height:1.1;margin-right:1vw}
+#desc{display:inline-block;font-size:2vw}
+.day{font-size:1.5vw;border-top:1px solid #333;padding:.5vw 0;line-height:1.4}
+.day b{font-size:1.8vw}
+#rain{border-top:1px solid #333;padding-top:.6vw}
+#raintitle{font-size:1.6vw;margin-bottom:.3vw}
+.col{float:left;width:8.333%;text-align:center;font-size:1.15vw;color:#aaa}
+.plot{position:relative;height:8vw;border-bottom:1px solid #666}
+.bar{position:absolute;bottom:0;left:1px;right:1px;background:#3987e5;border-radius:4px 4px 0 0}
+.val{position:absolute;left:-2px;right:-2px;color:#eee}
 #status{position:absolute;bottom:1vw;left:3vw;font-size:1.3vw;color:#777}
 #title{font-size:2.4vw;font-weight:bold}
 #comic{display:block;margin:1vw auto;max-width:100%}
@@ -28,6 +34,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#eee;font-f
   <div id="now"></div>
   <div id="desc">Loading forecast…</div>
   <div id="days"></div>
+  <div id="rain"><div id="raintitle"></div><div id="bars"></div></div>
   <div id="status"></div>
 </div>
 <div id="right">
@@ -40,6 +47,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#eee;font-f
 // Plain ES5 so that an old Android WebView can run it.
 var WEATHER = 'https://api.open-meteo.com/v1/forecast?latitude=60.17&longitude=24.94' +
   '&current=temperature_2m,weather_code' +
+  '&hourly=precipitation,precipitation_probability' +
   '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max' +
   '&wind_speed_unit=ms&timezone=Europe%2FHelsinki&forecast_days=2';
 var DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
@@ -75,26 +83,60 @@ function getJSON(url, ok, fail) {
   x.send();
 }
 
-function clock() {
+// Helsinki offset from UTC in seconds, sent with each forecast (follows summer time).
+var offset = null;
+
+// A Date whose getUTC* methods give Helsinki wall-clock time.
+function helsinki() {
   var d = new Date();
-  $('time').textContent = two(d.getHours()) + ':' + two(d.getMinutes());
-  $('date').textContent = DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()];
+  var s = offset === null ? -d.getTimezoneOffset() * 60 : offset;
+  return new Date(d.getTime() + s * 1000);
+}
+
+function clock() {
+  var d = helsinki();
+  $('time').textContent = two(d.getUTCHours()) + ':' + two(d.getUTCMinutes());
+  $('date').textContent = DAYS[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()];
+}
+
+// Next 12 hours. Open-Meteo gives each value as the total of the hour BEFORE its time stamp,
+// so the bar for 14:00-15:00 uses the value stamped 15:00.
+function rain(h) {
+  var now = helsinki().toISOString().slice(0, 13) + ':00';
+  var first = 0, i, max = 2, total = 0, html = '';
+  while (first < h.time.length && h.time[first] <= now) first++;
+  for (i = first; i < first + 12; i++) {
+    max = Math.max(max, h.precipitation[i] || 0);
+    total += h.precipitation[i] || 0;
+  }
+  for (i = first; i < first + 12; i++) {
+    var mm = h.precipitation[i] || 0, pc = mm / max * 80;
+    html += '<div class="col"><div class="plot">' +
+      (mm > 0 ? '<div class="bar" style="height:' + Math.max(pc, 2) + '%"></div>' +
+        '<div class="val" style="bottom:' + Math.max(pc, 2) + '%">' + mm.toFixed(1) + '</div>' : '') +
+      '</div>' + h.time[i - 1].slice(11, 13) + '<br>' + h.precipitation_probability[i] + '%</div>';
+  }
+  $('raintitle').textContent = total > 0 ? 'Next 12 h: rain/snow mm per hour, % chance' : 'No rain or snow expected in the next 12 h';
+  $('bars').innerHTML = html;
 }
 
 function weather() {
   getJSON(WEATHER, function (w) {
+    offset = w.utc_offset_seconds;
+    clock();
     $('now').textContent = Math.round(w.current.temperature_2m) + ' °C';
     $('desc').textContent = describe(w.current.weather_code) + ' in Helsinki';
     var d = w.daily, html = '', i;
     for (i = 0; i < 2; i++) {
       html += '<div class="day"><b>' + (i ? 'Tomorrow' : 'Today') + '</b> ' + describe(d.weather_code[i]) +
         '<br>' + Math.round(d.temperature_2m_min[i]) + ' … ' + Math.round(d.temperature_2m_max[i]) + ' °C' +
-        '<br>Rain/snow ' + d.precipitation_probability_max[i] + ' %' +
+        ' · rain/snow ' + d.precipitation_probability_max[i] + ' %' +
         ' · wind ' + Math.round(d.wind_speed_10m_max[i]) + ' m/s</div>';
     }
     $('days').innerHTML = html;
-    var t = new Date();
-    $('status').textContent = 'Updated ' + two(t.getHours()) + ':' + two(t.getMinutes()) + ' · Open-Meteo';
+    rain(w.hourly);
+    var t = helsinki();
+    $('status').textContent = 'Updated ' + two(t.getUTCHours()) + ':' + two(t.getUTCMinutes()) + ' · Open-Meteo';
   }, function () {
     $('status').textContent = 'Forecast update failed, retrying later';
   });
