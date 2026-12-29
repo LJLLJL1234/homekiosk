@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#eee;font-family:Roboto,Arial,sans-serif}
+#left{position:absolute;top:0;bottom:0;left:0;width:40%;box-sizing:border-box;padding:3vw}
+#right{position:absolute;top:0;bottom:0;right:0;width:60%;box-sizing:border-box;padding:2vw;background:#fff;color:#111;text-align:center}
+#time{font-size:10vw;font-weight:300;line-height:1}
+#date{font-size:2.3vw;color:#aaa;margin-bottom:2vw}
+#now{font-size:6vw;line-height:1.1}
+#desc{font-size:2.6vw;margin-bottom:1.5vw}
+.day{font-size:2.1vw;border-top:1px solid #333;padding:.8vw 0;line-height:1.4}
+.day b{font-size:2.5vw}
+#status{position:absolute;bottom:1vw;left:3vw;font-size:1.3vw;color:#777}
+#title{font-size:2.4vw;font-weight:bold}
+#comic{display:block;margin:1vw auto;max-width:100%}
+#alt{font-size:1.6vw;line-height:1.35}
+#credit{font-size:1.1vw;color:#777;margin-top:.6vw}
+</style>
+</head>
+<body>
+<div id="left">
+  <div id="time">--:--</div>
+  <div id="date"></div>
+  <div id="now"></div>
+  <div id="desc">Loading forecast…</div>
+  <div id="days"></div>
+  <div id="status"></div>
+</div>
+<div id="right">
+  <div id="title"></div>
+  <img id="comic" alt="">
+  <div id="alt"></div>
+  <div id="credit">xkcd.com by Randall Munroe, CC BY-NC 2.5</div>
+</div>
+<script>
+// Plain ES5 so that an old Android WebView can run it.
+var WEATHER = 'https://api.open-meteo.com/v1/forecast?latitude=60.17&longitude=24.94' +
+  '&current=temperature_2m,weather_code' +
+  '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max' +
+  '&wind_speed_unit=ms&timezone=Europe%2FHelsinki&forecast_days=2';
+var DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+var MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+
+function $(id) { return document.getElementById(id); }
+function two(n) { return (n < 10 ? '0' : '') + n; }
+
+function describe(c) {
+  if (c === 0) return 'Clear';
+  if (c <= 2) return 'Partly cloudy';
+  if (c === 3) return 'Overcast';
+  if (c <= 48) return 'Fog';
+  if (c <= 57) return 'Drizzle';
+  if (c <= 67) return 'Rain';
+  if (c <= 77) return 'Snow';
+  if (c <= 82) return 'Rain showers';
+  if (c <= 86) return 'Snow showers';
+  return 'Thunderstorm';
+}
+
+function getJSON(url, ok, fail) {
+  var x = new XMLHttpRequest();
+  x.open('GET', url);
+  x.timeout = 20000;
+  x.onload = function () {
+    try {
+      if (x.status !== 200) throw new Error(x.status);
+      ok(JSON.parse(x.responseText));
+    } catch (e) { fail(); }
+  };
+  x.onerror = x.ontimeout = fail;
+  x.send();
+}
+
+function clock() {
+  var d = new Date();
+  $('time').textContent = two(d.getHours()) + ':' + two(d.getMinutes());
+  $('date').textContent = DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()];
+}
+
+function weather() {
+  getJSON(WEATHER, function (w) {
+    $('now').textContent = Math.round(w.current.temperature_2m) + ' °C';
+    $('desc').textContent = describe(w.current.weather_code) + ' in Helsinki';
+    var d = w.daily, html = '', i;
+    for (i = 0; i < 2; i++) {
+      html += '<div class="day"><b>' + (i ? 'Tomorrow' : 'Today') + '</b> ' + describe(d.weather_code[i]) +
+        '<br>' + Math.round(d.temperature_2m_min[i]) + ' … ' + Math.round(d.temperature_2m_max[i]) + ' °C' +
+        '<br>Rain/snow ' + d.precipitation_probability_max[i] + ' %' +
+        ' · wind ' + Math.round(d.wind_speed_10m_max[i]) + ' m/s</div>';
+    }
+    $('days').innerHTML = html;
+    var t = new Date();
+    $('status').textContent = 'Updated ' + two(t.getHours()) + ':' + two(t.getMinutes()) + ' · Open-Meteo';
+  }, function () {
+    $('status').textContent = 'Forecast update failed, retrying later';
+  });
+}
+
+function fit() {
+  var img = $('comic');
+  var used = $('title').offsetHeight + $('alt').offsetHeight + $('credit').offsetHeight;
+  img.style.maxHeight = Math.max(100, window.innerHeight - used - window.innerWidth * 0.07) + 'px';
+}
+
+function comic() {
+  getJSON('xkcd.json?t=' + new Date().getTime(), function (c) {
+    $('title').textContent = c.title + ' (#' + c.num + ')';
+    $('alt').textContent = c.alt;
+    if ($('comic').getAttribute('src') !== c.img) $('comic').setAttribute('src', c.img);
+    fit();
+  }, function () {});
+}
+
+clock(); weather(); comic();
+setInterval(clock, 1000);
+setInterval(weather, 15 * 60 * 1000);
+setInterval(comic, 60 * 60 * 1000);
+window.onresize = fit;
+</script>
+</body>
+</html>
